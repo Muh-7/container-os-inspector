@@ -1,0 +1,265 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Container OS Inspector</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+
+    <header>
+        <h1>Container OS Inspector</h1>
+        <p>Real-time container monitoring dashboard</p>
+    </header>
+
+    <main>
+
+        <!-- System Information -->
+        <section class="cards">
+
+            <div class="card">
+                <h3>CPU Usage</h3>
+                <p id="cpu">--%</p>
+            </div>
+
+            <div class="card">
+                <h3>Memory Usage</h3>
+                <p id="memory">--%</p>
+                <small id="memory-details"></small>
+            </div>
+
+            <div class="card">
+                <h3>Hostname</h3>
+                <p id="hostname">Loading...</p>
+            </div>
+
+            <div class="card">
+                <h3>Kernel</h3>
+                <p id="kernel">Loading...</p>
+            </div>
+
+        </section>
+
+        <!-- Running Processes -->
+        <section class="panel">
+            <h2>Running Processes</h2>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>PID</th>
+                        <th>Process</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+
+                <tbody id="process-list">
+                    <tr>
+                        <td colspan="3">Loading...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <!-- Container Actions -->
+        <section class="panel">
+            <h2>Container Actions</h2>
+
+            <button id="sleep-button" onclick="runSleep()">
+                Run sleep 10
+            </button>
+
+            <p id="sleep-result">
+                Click the button to execute the command.
+            </p>
+        </section>
+
+        <!-- Event Logs -->
+        <section class="panel">
+            <h2>Event Log</h2>
+
+            <ul id="event-list">
+                <li>Loading events...</li>
+            </ul>
+        </section>
+
+        <!-- Nginx Access Logs -->
+        <section class="panel">
+            <h2>Nginx Access Logs</h2>
+
+            <ul id="nginx-log-list">
+                <li>Loading access logs...</li>
+            </ul>
+        </section>
+
+        <!-- Application Status -->
+        <footer>
+            <p id="status">Connecting to inspector...</p>
+        </footer>
+
+    </main>
+
+    <script>
+
+        // Update system information and running processes
+        async function updateDashboard() {
+            try {
+                const [system, resources, processes] =
+                    await Promise.all([
+                        fetch("/api/system").then(r => r.json()),
+                        fetch("/api/resources").then(r => r.json()),
+                        fetch("/api/processes").then(r => r.json())
+                    ]);
+
+                document.getElementById("cpu").textContent =
+                    resources.cpu_percent + "%";
+
+                document.getElementById("memory").textContent =
+                    resources.memory_percent + "%";
+
+                document.getElementById("memory-details").textContent =
+                    resources.memory_used + " / " +
+                    resources.memory_total + " GB";
+
+                document.getElementById("hostname").textContent =
+                    system.hostname;
+
+                document.getElementById("kernel").textContent =
+                    system.kernel;
+
+                const processList =
+                    document.getElementById("process-list");
+
+                processList.innerHTML = "";
+
+                processes.forEach(process => {
+                    const row = document.createElement("tr");
+
+                    const pid = document.createElement("td");
+                    pid.textContent = process.pid;
+
+                    const name = document.createElement("td");
+                    name.textContent = process.name || "Unknown";
+
+                    const status = document.createElement("td");
+                    status.textContent = process.status || "Unknown";
+
+                    row.append(pid, name, status);
+                    processList.appendChild(row);
+                });
+
+                document.getElementById("status").textContent =
+                    "System monitoring active";
+
+            } catch (error) {
+                document.getElementById("status").textContent =
+                    "Unable to connect to inspector";
+            }
+        }
+
+
+        // Execute sleep 10 command
+        async function runSleep() {
+            const button = document.getElementById("sleep-button");
+            const result = document.getElementById("sleep-result");
+
+            button.disabled = true;
+            result.textContent = "Executing sleep 10... Please wait.";
+
+            try {
+                const response = await fetch("/api/actions/sleep", {
+                    method: "POST"
+                });
+
+                const data = await response.json();
+
+                result.textContent = data.message;
+
+                await updateEvents();
+                await updateNginxLogs();
+
+            } catch (error) {
+                result.textContent = "Failed to execute sleep command.";
+            }
+
+            button.disabled = false;
+        }
+
+
+        // Update application event logs
+        async function updateEvents() {
+            try {
+                const response = await fetch("/api/events");
+                const data = await response.json();
+
+                const eventList = document.getElementById("event-list");
+                eventList.innerHTML = "";
+
+                if (data.events.length === 0) {
+                    const item = document.createElement("li");
+                    item.textContent = "No events recorded yet.";
+                    eventList.appendChild(item);
+                    return;
+                }
+
+                data.events.slice().reverse().forEach(event => {
+                    const item = document.createElement("li");
+                    item.textContent = event;
+                    eventList.appendChild(item);
+                });
+
+            } catch (error) {
+                document.getElementById("event-list").textContent =
+                    "Unable to load events.";
+            }
+        }
+
+
+        // Update Nginx access logs
+        async function updateNginxLogs() {
+            try {
+                const response = await fetch("/api/nginx-logs");
+                const data = await response.json();
+
+                const logList =
+                    document.getElementById("nginx-log-list");
+
+                logList.innerHTML = "";
+
+                if (data.logs.length === 0) {
+                    const item = document.createElement("li");
+                    item.textContent = "No access logs available.";
+                    logList.appendChild(item);
+                    return;
+                }
+
+                data.logs.slice().reverse().forEach(log => {
+                    const item = document.createElement("li");
+                    item.textContent = log.trim();
+                    logList.appendChild(item);
+                });
+
+            } catch (error) {
+                document.getElementById("nginx-log-list").textContent =
+                    "Unable to load Nginx access logs.";
+            }
+        }
+
+
+        // Initial dashboard updates
+        updateDashboard();
+        updateEvents();
+        updateNginxLogs();
+
+        // Automatic refresh every 3 seconds
+        setInterval(updateDashboard, 3000);
+        setInterval(updateEvents, 3000);
+        setInterval(updateNginxLogs, 3000);
+
+    </script>
+
+</body>
+</html>
